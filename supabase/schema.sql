@@ -1,0 +1,170 @@
+-- I3-GTI Attendance: run this entire file in Supabase SQL Editor.
+-- The public browser app uses only the Supabase anon/publishable key.
+-- Never put a service_role key in Vercel or frontend code.
+
+create extension if not exists pgcrypto;
+
+do $$ begin
+  create type public.app_role as enum ('student', 'monitor', 'professor');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.attendance_status as enum ('Present', 'Late');
+exception when duplicate_object then null; end $$;
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  role public.app_role not null default 'student',
+  full_name text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.students (
+  id uuid primary key default gen_random_uuid(),
+  student_id text not null unique,
+  full_name text not null,
+  gender text not null check (gender in ('M','F')),
+  auth_user_id uuid unique references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.class_sessions (
+  id uuid primary key default gen_random_uuid(),
+  subject text not null,
+  day_of_week smallint check (day_of_week between 1 and 5), -- ISO: Monday=1
+  class_date date,
+  start_time time not null,
+  end_time time not null,
+  room text,
+  teacher text,
+  is_extra boolean not null default false,
+  created_by uuid references auth.users(id),
+  created_at timestamptz not null default now(),
+  check (end_time > start_time),
+  check ((is_extra and class_date is not null and day_of_week is null) or (not is_extra and class_date is null and day_of_week is not null))
+);
+
+create table if not exists public.attendance (
+  id uuid primary key default gen_random_uuid(),
+  class_date date not null,
+  session_id uuid not null references public.class_sessions(id) on delete cascade,
+  student_id text not null references public.students(student_id),
+  full_name text not null,
+  status public.attendance_status not null,
+  checked_in_at timestamptz not null default now(),
+  unique (class_date, session_id, student_id)
+);
+
+create index if not exists attendance_date_session_idx on public.attendance(class_date, session_id);
+create index if not exists students_auth_user_idx on public.students(auth_user_id);
+
+create or replace function public.is_staff()
+returns boolean language sql stable security definer set search_path = public
+as $$ select exists (select 1 from public.profiles where id = auth.uid() and role in ('monitor','professor')); $$;
+
+create or replace function public.is_monitor()
+returns boolean language sql stable security definer set search_path = public
+as $$ select exists (select 1 from public.profiles where id = auth.uid() and role = 'monitor'); $$;
+
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+begin
+  insert into public.profiles(id, role, full_name)
+  values (new.id, 'student', coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)))
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+for each row execute procedure public.handle_new_user();
+
+alter table public.profiles enable row level security;
+alter table public.students enable row level security;
+alter table public.class_sessions enable row level security;
+alter table public.attendance enable row level security;
+
+drop policy if exists "profiles read self or staff" on public.profiles;
+create policy "profiles read self or staff" on public.profiles for select to authenticated using (id = auth.uid() or public.is_staff());
+drop policy if exists "students read self or staff" on public.students;
+create policy "students read self or staff" on public.students for select to authenticated using (auth_user_id = auth.uid() or public.is_staff());
+drop policy if exists "class sessions read authenticated" on public.class_sessions;
+create policy "class sessions read authenticated" on public.class_sessions for select to authenticated using (true);
+drop policy if exists "monitor manages extra sessions" on public.class_sessions;
+create policy "monitor manages extra sessions" on public.class_sessions for all to authenticated
+using (public.is_monitor() and is_extra) with check (public.is_monitor() and is_extra);
+drop policy if exists "attendance read self or staff" on public.attendance;
+create policy "attendance read self or staff" on public.attendance for select to authenticated using (
+  public.is_staff() or exists (select 1 from public.students s where s.student_id = attendance.student_id and s.auth_user_id = auth.uid())
+);
+
+-- Students cannot insert arbitrary attendance rows. They must call this validated RPC.
+create or replace function public.check_in_to_class(p_session_id uuid, p_class_date date)
+returns public.attendance
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_student public.students%rowtype;
+  v_class public.class_sessions%rowtype;
+  v_local_now timestamp;
+  v_status public.attendance_status;
+  v_result public.attendance%rowtype;
+begin
+  if auth.uid() is null then raise exception 'Please sign in first.'; end if;
+  if (now() at time zone 'Asia/Phnom_Penh')::date <> p_class_date then raise exception 'Check-in is only available for today’s classes.'; end if;
+  select * into v_student from public.students where auth_user_id = auth.uid();
+  if not found then raise exception 'Your account is not linked to a student record. Contact the Monitor.'; end if;
+  select * into v_class from public.class_sessions where id = p_session_id;
+  if not found then raise exception 'Class session not found.'; end if;
+  if v_class.is_extra then
+    if v_class.class_date <> p_class_date then raise exception 'This class is not scheduled for today.'; end if;
+  else
+    if v_class.day_of_week <> extract(isodow from p_class_date)::smallint then raise exception 'This class is not scheduled for today.'; end if;
+  end if;
+  v_local_now := now() at time zone 'Asia/Phnom_Penh';
+  if v_local_now::time < v_class.start_time - interval '15 minutes' then raise exception 'Check-in is not open yet.'; end if;
+  if v_local_now::time > v_class.end_time + interval '30 minutes' then raise exception 'The check-in window for this class has closed.'; end if;
+  v_status := case when v_local_now::time > v_class.start_time + interval '30 minutes' then 'Late'::public.attendance_status else 'Present'::public.attendance_status end;
+  insert into public.attendance(class_date, session_id, student_id, full_name, status)
+  values (p_class_date, p_session_id, v_student.student_id, v_student.full_name, v_status)
+  on conflict (class_date, session_id, student_id) do nothing
+  returning * into v_result;
+  if not found then raise exception 'You have already checked in for this class.'; end if;
+  return v_result;
+end;
+$$;
+
+revoke all on function public.check_in_to_class(uuid,date) from public;
+grant execute on function public.check_in_to_class(uuid,date) to authenticated;
+grant usage on schema public to authenticated;
+grant select on public.profiles, public.students, public.class_sessions, public.attendance to authenticated;
+grant insert, delete on public.class_sessions to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+
+-- Timetable imported from the supplied standalone app. Day numbers use ISO weekday numbering.
+insert into public.class_sessions(subject,day_of_week,start_time,end_time,room,teacher,is_extra) values
+('RDM1 (Cours)',1,'08:00','08:55','I205','DOUNG Piseth',false),
+('RDM1 (TD)',1,'09:10','11:05','I205','DOUNG Piseth',false),
+('Français',1,'13:00','17:05',null,null,false),
+('Anglais',2,'07:00','08:55','by group (I505–I609)',null,false),
+('Analyse de cycle de vie (Cours)',2,'09:10','11:05','I303','EA Monika',false),
+('Français',2,'13:00','17:05',null,null,false),
+('Topographie (Cours)',3,'07:00','08:55','I205','OENG Thaileng',false),
+('Topographie (TP)',3,'09:10','11:05','I205','OUCH Vanthet',false),
+('Choice of Transp Infra & Sust (Course)',4,'07:00','08:55','I303','PRAK Visetharath',false),
+('Statistics (TD)',4,'09:10','11:05','I303','DORN Dawin',false),
+('Français',4,'13:00','17:05',null,null,false),
+('AutoCAD (Course)',5,'08:00','08:55','K305','PLACK Sokhit',false),
+('AutoCAD (TP)',5,'09:10','11:05','K305','PLACK Sokhit',false),
+('Statistics (Course)',5,'13:00','14:55','I','PHOK Ponna',false),
+('Transport Economics (Course)',5,'15:10','17:05','I304','VENG Leanghorng',false);
+
+-- Import the private class roster using the separate I3-GTI-Private-Student-Roster.sql file.
+
+-- After creating each user in Supabase Authentication, link it to a roster row:
+-- update public.students set auth_user_id = 'AUTH-USER-UUID' where student_id = 'e20240704';
+-- Promote staff accounts (replace UUIDs with the Auth user IDs):
+-- update public.profiles set role='monitor', full_name='Monitor' where id='AUTH-USER-UUID';
+-- update public.profiles set role='professor', full_name='Professor Name' where id='AUTH-USER-UUID';
