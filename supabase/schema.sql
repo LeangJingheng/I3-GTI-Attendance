@@ -183,10 +183,55 @@ begin
 end;
 $$;
 
+create or replace function public.link_student_account(
+  p_email text,
+  p_student_id text
+)
+returns public.students
+language plpgsql security definer set search_path = public, auth
+as $$
+declare
+  v_user uuid;
+  v_student public.students%rowtype;
+begin
+  if not public.is_monitor() then raise exception 'Only monitors can link student accounts.'; end if;
+
+  select u.id into v_user
+  from auth.users u
+  where lower(u.email) = lower(p_email)
+  limit 1;
+
+  if v_user is null then raise exception 'No login account exists for this email.'; end if;
+
+  select * into v_student
+  from public.students
+  where student_id = p_student_id;
+
+  if not found then raise exception 'Student ID not found in the roster.'; end if;
+
+  if exists (select 1 from public.students s where s.auth_user_id = v_user and s.student_id <> p_student_id) then
+    raise exception 'This login is already linked to a different student.';
+  end if;
+
+  if exists (select 1 from public.students s where s.student_id = p_student_id and s.auth_user_id is not null and s.auth_user_id <> v_user) then
+    raise exception 'This student ID is already linked to another login.';
+  end if;
+
+  update public.students
+  set auth_user_id = v_user
+  where student_id = p_student_id
+  returning * into v_student;
+
+  return v_student;
+end;
+$$;
+
 revoke all on function public.check_in_to_class(uuid,date) from public;
 grant execute on function public.check_in_to_class(uuid,date) to authenticated;
 revoke all on function public.set_attendance_status(uuid,date,text,text) from public;
 grant execute on function public.set_attendance_status(uuid,date,text,text) to authenticated;
+revoke all on function public.link_student_account(text,text) from public;
+grant execute on function public.link_student_account(text,text) to authenticated;
 grant usage on schema public to authenticated;
 grant select on public.profiles, public.students, public.class_sessions, public.attendance to authenticated;
 grant insert, delete on public.class_sessions to authenticated;

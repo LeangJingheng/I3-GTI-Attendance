@@ -40,6 +40,8 @@ where id = 'PASTE-PROFESSOR-AUTH-UUID-HERE';
 
 Repeat the student-link statement for every student and use the correct student ID. The roster import file is private class data: never commit it to the public GitHub repository. Do not share one login among students. Ask users to change temporary passwords after their first login. If a student account is not linked, that student will not be able to check in.
 
+For accounts that already exist but were missed during manual linking, run `supabase/student-account-linking.sql` once in the Supabase SQL Editor. A Monitor can then open **Attendance dashboard**, enter the student's login email and roster student ID in **Link student account**, and the account will be connected immediately.
+
 ## 3. Copy the Supabase frontend keys
 
 1. In Supabase, open **Project Settings → API** (or **Connect**, depending on the dashboard version).
