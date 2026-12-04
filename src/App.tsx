@@ -46,6 +46,7 @@ export default function App() {
   const [extraRoom, setExtraRoom] = useState('')
   const [linkEmail, setLinkEmail] = useState('')
   const [linkStudentId, setLinkStudentId] = useState('')
+  const [claimStudentId, setClaimStudentId] = useState('')
 
   const activeDate = view === 'dashboard' ? dateFilter : today()
 
@@ -174,6 +175,28 @@ export default function App() {
     }
     setBusy(false)
   }
+  async function claimStudentAccount(e: React.FormEvent) {
+    e.preventDefault()
+    if (!supabase) return
+    if (!claimStudentId.trim()) {
+      setMessage('Enter your student ID.')
+      return
+    }
+    setBusy(true)
+    setMessage('')
+    const {data, error} = await supabase.rpc('claim_student_account', {
+      p_student_id: claimStudentId.trim()
+    })
+    if (error) {
+      setMessage(error.message)
+    } else {
+      setStudent(data as Student)
+      setClaimStudentId('')
+      setMessage('Student account linked successfully.')
+      await loadClasses()
+    }
+    setBusy(false)
+  }
   function exportCsv() {
     const rows = [['Student ID','Name','Status','Check-in time'], ...filteredRecords.map(r=>[r.student_id,r.full_name,r.status,new Date(r.checked_in_at).toLocaleTimeString()])]
     const csv = rows.map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\r\n')
@@ -197,7 +220,7 @@ export default function App() {
     {message && <div className="toast" role="status">{message}<button onClick={()=>setMessage('')}>×</button></div>}
     <nav className="tabs"><button className={view==='student'?'active':''} onClick={()=>setView('student')}><CalendarDays size={16}/> {profile.role==='student'?'My classes':'Class check-in'}</button>{profile.role!=='student'&&<button className={view==='dashboard'?'active':''} onClick={()=>setView('dashboard')}><Users size={16}/> Attendance dashboard</button>}</nav>
     {view==='student' ? <section className="content-grid"><div className="panel main-panel"><div className="panel-heading"><div><p className="eyebrow">STUDENT PORTAL</p><h2>{student ? `Hello, ${student.full_name}` : 'Today’s classes'}</h2><p className="muted">{student ? `Student ID: ${student.student_id}` : 'View the class schedule and attendance.'}</p></div><span className="date-chip">{new Date().toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'})}</span></div>
-      {!student ? <div className="alert"><ShieldCheck size={18}/> Your account is not linked to a student record. Please contact the Monitor.</div> : classes.length===0 ? <div className="empty"><CalendarDays size={28}/><b>No classes scheduled</b><span>There are no classes today. Classes run Monday to Friday; check back on a class day.</span></div> : <div className="session-list">{classes.map(item=><article className="class-row" key={item.id}><div className="time-block"><b>{time(item.start_time)}</b><span>{time(item.end_time)}</span></div><div className="class-info"><div className="class-title">{item.subject} {item.is_extra&&<span className="tag">Extra</span>}</div><p>{item.room||'Room TBA'}{item.teacher?` · ${item.teacher}`:''}</p></div>{(()=>{ const done=studentChecked.includes(item.id); const opens=toMin(item.start_time)-15; const closes=toMin(item.end_time)+30; const isToday=true; const tooEarly=isToday&&nowMin<opens; const tooLate=isToday&&nowMin>closes; return <button className={`btn ${done||tooEarly||tooLate?'':'primary'} check-btn`} disabled={busy||done||tooEarly||tooLate} onClick={()=>checkIn(item)}><CheckCircle2 size={16}/> {done?'Checked in':tooEarly?`Opens ${fmtMin(opens)}`:tooLate?'Closed':'Check in'}</button> })()}</article>)}</div>}
+      {!student ? <div className="link-student-card"><div className="alert"><ShieldCheck size={18}/> Link this login to your student record before checking attendance.</div><form className="link-student-form" onSubmit={claimStudentAccount}><label>Student ID<input required value={claimStudentId} onChange={e=>setClaimStudentId(e.target.value)} placeholder="Enter your student ID"/></label><button className="btn primary" disabled={busy}>{busy?'Linking…':'Link student account'}</button></form></div> : classes.length===0 ? <div className="empty"><CalendarDays size={28}/><b>No classes scheduled</b><span>There are no classes today. Classes run Monday to Friday; check back on a class day.</span></div> : <div className="session-list">{classes.map(item=><article className="class-row" key={item.id}><div className="time-block"><b>{time(item.start_time)}</b><span>{time(item.end_time)}</span></div><div className="class-info"><div className="class-title">{item.subject} {item.is_extra&&<span className="tag">Extra</span>}</div><p>{item.room||'Room TBA'}{item.teacher?` · ${item.teacher}`:''}</p></div>{(()=>{ const done=studentChecked.includes(item.id); const opens=toMin(item.start_time)-15; const closes=toMin(item.end_time)+30; const isToday=true; const tooEarly=isToday&&nowMin<opens; const tooLate=isToday&&nowMin>closes; return <button className={`btn ${done||tooEarly||tooLate?'':'primary'} check-btn`} disabled={busy||done||tooEarly||tooLate} onClick={()=>checkIn(item)}><CheckCircle2 size={16}/> {done?'Checked in':tooEarly?`Opens ${fmtMin(opens)}`:tooLate?'Closed':'Check in'}</button> })()}</article>)}</div>}
     </div><aside className="side-column"><div className="panel"><h3>How to check in</h3><ol className="steps"><li>Sign in with your school account.</li><li>Check the subject and class time.</li><li>Tap <b>Check in</b> for your class.</li><li>Wait for the confirmation message.</li></ol></div><div className="panel info-panel"><ShieldCheck size={20}/><b>Secure attendance</b><p>Each student can check in once per class. Your attendance is saved online and shared with authorized staff.</p></div></aside></section> : <section className="dashboard-content">    <div className="panel filters"><label>Attendance date<input type="date" value={dateFilter} onChange={e=>{setDateFilter(e.target.value);setSessionFilter('')}}/></label><label>Class session<select value={sessionFilter} onChange={e=>setSessionFilter(e.target.value)}><option value="">All class sessions</option>{classes.map(c=><option key={c.id} value={c.id}>{time(c.start_time)} · {c.subject}</option>)}</select></label><label>Search student<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ID or student name"/></label><button className="btn" onClick={()=>{void loadClasses();void loadRecords()}}><RefreshCw size={16}/> Refresh</button><button className="btn" onClick={exportCsv}><Download size={16}/> Export CSV</button></div>
       <div className="stats-grid"><div className="stat-card"><span>Present</span><b>{counts.present}</b></div><div className="stat-card"><span>Late</span><b>{counts.late}</b></div><div className="stat-card"><span>Absent</span><b>{counts.absent}</b></div></div>
       <div className="panel"><div className="panel-heading"><div><h2>Attendance records</h2><p className="muted">{dateFilter} · {selectedClass?.subject || 'All class sessions'}</p></div><span className="role-pill">{profile.role} view</span></div><div className="table-wrap"><table><thead><tr><th>Student ID</th><th>Student name</th><th>Class</th><th>Status</th><th>Check-in time</th></tr></thead><tbody>{filteredRoster.length===0?<tr><td colSpan={5} className="empty-cell">No students found.</td></tr>:filteredRoster.map(st=>{const r=filteredRecords.find(x=>x.student_id===st.student_id);return <tr key={st.student_id}><td className="mono">{st.student_id}</td><td>{st.full_name}</td><td>{selectedClass?.subject || '—'}</td><td>{profile.role==='monitor'&&selectedClass?<select className="status-select" value={r?.status || 'Absent'} disabled={busy} onChange={e=>void setAttendance(st.student_id,e.target.value as 'Present'|'Late'|'Absent')}><option value="Present">Present</option><option value="Late">Late</option><option value="Absent">Absent</option></select>:<span className={`status ${r?r.status.toLowerCase():'absent'}`}>{r?.status || 'Absent'}</span>}</td><td>{r?new Date(r.checked_in_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'—'}</td></tr>})}</tbody></table></div></div>

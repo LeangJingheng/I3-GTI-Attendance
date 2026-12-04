@@ -232,6 +232,30 @@ revoke all on function public.set_attendance_status(uuid,date,text,text) from pu
 grant execute on function public.set_attendance_status(uuid,date,text,text) to authenticated;
 revoke all on function public.link_student_account(text,text) from public;
 grant execute on function public.link_student_account(text,text) to authenticated;
+
+create or replace function public.claim_student_account(p_student_id text)
+returns public.students
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_student public.students%rowtype;
+begin
+  if auth.uid() is null then raise exception 'Please sign in first.'; end if;
+  select * into v_student from public.students where student_id = p_student_id;
+  if not found then raise exception 'Student ID not found in the roster.'; end if;
+  if v_student.auth_user_id is not null and v_student.auth_user_id <> auth.uid() then
+    raise exception 'This student ID is already linked to another login.';
+  end if;
+  if exists (select 1 from public.students where auth_user_id = auth.uid() and student_id <> p_student_id) then
+    raise exception 'This login is already linked to a different student.';
+  end if;
+  update public.students set auth_user_id = auth.uid() where id = v_student.id returning * into v_student;
+  return v_student;
+end;
+$$;
+
+revoke all on function public.claim_student_account(text) from public;
+grant execute on function public.claim_student_account(text) to authenticated;
 grant usage on schema public to authenticated;
 grant select on public.profiles, public.students, public.class_sessions, public.attendance to authenticated;
 grant insert, delete on public.class_sessions to authenticated;
