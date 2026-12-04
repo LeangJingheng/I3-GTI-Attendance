@@ -200,7 +200,13 @@ export default function App() {
     setBusy(false)
   }
   function exportCsv() {
-    const rows = [['Student ID','Name','Status','Check-in time'], ...filteredRecords.map(r=>[r.student_id,r.full_name,r.status,new Date(r.checked_in_at).toLocaleTimeString()])]
+    const rows = [['Student ID','Name','Subject','Status','Check-in time'], ...filteredRecords.map(r=>[
+      r.student_id,
+      r.full_name,
+      classes.find(item=>item.id===r.session_id)?.subject ?? 'Unknown subject',
+      r.status,
+      new Date(r.checked_in_at).toLocaleTimeString()
+    ])]
     const csv = rows.map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\r\n')
     const url = URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})); const a=document.createElement('a'); a.href=url; a.download=`I3-GTI-attendance-${dateFilter}.csv`; a.click(); URL.revokeObjectURL(url)
   }
