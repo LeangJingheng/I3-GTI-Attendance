@@ -136,8 +136,57 @@ begin
 end;
 $$;
 
+create or replace function public.set_attendance_status(
+  p_session_id uuid,
+  p_class_date date,
+  p_student_id text,
+  p_status text
+)
+returns public.attendance
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_student public.students%rowtype;
+  v_class public.class_sessions%rowtype;
+  v_result public.attendance%rowtype;
+begin
+  if not public.is_monitor() then raise exception 'Only monitors can record attendance manually.'; end if;
+
+  select * into v_student from public.students where student_id = p_student_id;
+  if not found then raise exception 'Student not found.'; end if;
+
+  select * into v_class from public.class_sessions where id = p_session_id;
+  if not found then raise exception 'Class session not found.'; end if;
+
+  if v_class.is_extra then
+    if v_class.class_date <> p_class_date then raise exception 'This class is not scheduled for that date.'; end if;
+  else
+    if v_class.day_of_week <> extract(isodow from p_class_date)::smallint then raise exception 'This class is not scheduled for that date.'; end if;
+  end if;
+
+  if p_status = 'Absent' then
+    delete from public.attendance
+    where class_date = p_class_date and session_id = p_session_id and student_id = p_student_id
+    returning * into v_result;
+    return v_result;
+  end if;
+
+  if p_status not in ('Present','Late') then raise exception 'Invalid attendance status.'; end if;
+
+  insert into public.attendance(class_date, session_id, student_id, full_name, status)
+  values (p_class_date, p_session_id, v_student.student_id, v_student.full_name, p_status::public.attendance_status)
+  on conflict (class_date, session_id, student_id)
+  do update set status = excluded.status, full_name = excluded.full_name
+  returning * into v_result;
+
+  return v_result;
+end;
+$$;
+
 revoke all on function public.check_in_to_class(uuid,date) from public;
 grant execute on function public.check_in_to_class(uuid,date) to authenticated;
+revoke all on function public.set_attendance_status(uuid,date,text,text) from public;
+grant execute on function public.set_attendance_status(uuid,date,text,text) to authenticated;
 grant usage on schema public to authenticated;
 grant select on public.profiles, public.students, public.class_sessions, public.attendance to authenticated;
 grant insert, delete on public.class_sessions to authenticated;

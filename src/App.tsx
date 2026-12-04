@@ -11,7 +11,11 @@ type Attendance = { id: string; session_id: string; student_id: string; full_nam
 
 const weekdays: Record<number, string> = { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday' }
 const TZ = 'Asia/Phnom_Penh'
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+const today = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
+  const value = (type: string) => parts.find(p => p.type === type)?.value ?? ''
+  return `${value('year')}-${value('month')}-${value('day')}`
+}
 const nowMinutes = () => { const parts = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()); const h = Number(parts.find(p=>p.type==='hour')?.value) % 24; const m = Number(parts.find(p=>p.type==='minute')?.value); return h*60+m }
 const toMin = (v: string) => Number(v.slice(0,2))*60 + Number(v.slice(3,5))
 const fmtMin = (n: number) => `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`
@@ -95,10 +99,6 @@ export default function App() {
   useEffect(() => { const t = setInterval(() => setNowMin(nowMinutes()), 30000); return () => clearInterval(t) }, [])
   useEffect(() => { if (sessionUser) void loadClasses() }, [sessionUser, loadClasses])
   useEffect(() => {
-    if (classes.length && !classes.some(c => c.id === sessionFilter)) setSessionFilter(classes[0].id)
-    if (!classes.length && sessionFilter) setSessionFilter('')
-  }, [classes, sessionFilter])
-  useEffect(() => {
     if (!supabase || !student) { setStudentChecked([]); return }
     supabase.from('attendance').select('session_id').eq('class_date', today()).eq('student_id', student.student_id)
       .then(({data}) => setStudentChecked((data ?? []).map(row => row.session_id)))
@@ -139,14 +139,27 @@ export default function App() {
     const {error} = await supabase.from('class_sessions').delete().eq('id',id).eq('is_extra',true)
     setMessage(error ? error.message : 'Extra class removed.'); await loadClasses()
   }
+  async function setAttendance(studentId: string, status: 'Present'|'Late'|'Absent') {
+    if (!supabase || !selectedClass) { setMessage('Select a class session before changing attendance.'); return }
+    setBusy(true)
+    const {error} = await supabase.rpc('set_attendance_status', {
+      p_session_id: selectedClass.id,
+      p_class_date: dateFilter,
+      p_student_id: studentId,
+      p_status: status
+    })
+    setMessage(error ? error.message : `Attendance updated to ${status}.`)
+    await loadRecords()
+    setBusy(false)
+  }
   function exportCsv() {
     const rows = [['Student ID','Name','Status','Check-in time'], ...filteredRecords.map(r=>[r.student_id,r.full_name,r.status,new Date(r.checked_in_at).toLocaleTimeString()])]
     const csv = rows.map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\r\n')
     const url = URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})); const a=document.createElement('a'); a.href=url; a.download=`I3-GTI-attendance-${dateFilter}.csv`; a.click(); URL.revokeObjectURL(url)
   }
 
-  const selectedClass = classes.find(c=>c.id===sessionFilter) ?? classes[0]
-  const classRecords = useMemo(()=>selectedClass ? records.filter(r=>r.session_id===selectedClass.id) : records,[records,selectedClass])
+  const selectedClass = classes.find(c=>c.id===sessionFilter)
+  const classRecords = useMemo(()=>sessionFilter ? records.filter(r=>r.session_id===sessionFilter) : records,[records,sessionFilter])
   const filteredRecords = useMemo(()=>classRecords.filter(r=>!search || `${r.student_id} ${r.full_name}`.toLowerCase().includes(search.toLowerCase())),[classRecords,search])
   const filteredRoster = useMemo(()=>roster.filter(r=>!search || `${r.student_id} ${r.full_name}`.toLowerCase().includes(search.toLowerCase())),[roster,search])
   const counts = {present:filteredRecords.filter(r=>r.status==='Present').length,late:filteredRecords.filter(r=>r.status==='Late').length,absent:filteredRoster.filter(st=>!filteredRecords.some(r=>r.student_id===st.student_id)).length}
@@ -163,9 +176,9 @@ export default function App() {
     <nav className="tabs"><button className={view==='student'?'active':''} onClick={()=>setView('student')}><CalendarDays size={16}/> {profile.role==='student'?'My classes':'Class check-in'}</button>{profile.role!=='student'&&<button className={view==='dashboard'?'active':''} onClick={()=>setView('dashboard')}><Users size={16}/> Attendance dashboard</button>}</nav>
     {view==='student' ? <section className="content-grid"><div className="panel main-panel"><div className="panel-heading"><div><p className="eyebrow">STUDENT PORTAL</p><h2>{student ? `Hello, ${student.full_name}` : 'Today’s classes'}</h2><p className="muted">{student ? `Student ID: ${student.student_id}` : 'View the class schedule and attendance.'}</p></div><span className="date-chip">{new Date().toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'})}</span></div>
       {!student ? <div className="alert"><ShieldCheck size={18}/> Your account is not linked to a student record. Please contact the Monitor.</div> : classes.length===0 ? <div className="empty"><CalendarDays size={28}/><b>No classes scheduled</b><span>There are no classes today. Classes run Monday to Friday; check back on a class day.</span></div> : <div className="session-list">{classes.map(item=><article className="class-row" key={item.id}><div className="time-block"><b>{time(item.start_time)}</b><span>{time(item.end_time)}</span></div><div className="class-info"><div className="class-title">{item.subject} {item.is_extra&&<span className="tag">Extra</span>}</div><p>{item.room||'Room TBA'}{item.teacher?` · ${item.teacher}`:''}</p></div>{(()=>{ const done=studentChecked.includes(item.id); const opens=toMin(item.start_time)-15; const closes=toMin(item.end_time)+30; const isToday=true; const tooEarly=isToday&&nowMin<opens; const tooLate=isToday&&nowMin>closes; return <button className={`btn ${done||tooEarly||tooLate?'':'primary'} check-btn`} disabled={busy||done||tooEarly||tooLate} onClick={()=>checkIn(item)}><CheckCircle2 size={16}/> {done?'Checked in':tooEarly?`Opens ${fmtMin(opens)}`:tooLate?'Closed':'Check in'}</button> })()}</article>)}</div>}
-    </div><aside className="side-column"><div className="panel"><h3>How to check in</h3><ol className="steps"><li>Sign in with your school account.</li><li>Check the subject and class time.</li><li>Tap <b>Check in</b> for your class.</li><li>Wait for the confirmation message.</li></ol></div><div className="panel info-panel"><ShieldCheck size={20}/><b>Secure attendance</b><p>Each student can check in once per class. Your attendance is saved online and shared with authorized staff.</p></div></aside></section> : <section className="dashboard-content"><div className="panel filters"><label>Attendance date<input type="date" value={dateFilter} onChange={e=>{setDateFilter(e.target.value);setSessionFilter('')}}/></label><label>Class session<select value={sessionFilter} onChange={e=>setSessionFilter(e.target.value)}>{classes.map(c=><option key={c.id} value={c.id}>{time(c.start_time)} · {c.subject}</option>)}</select></label><label>Search student<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ID or student name"/></label><button className="btn" onClick={()=>{void loadClasses();void loadRecords()}}><RefreshCw size={16}/> Refresh</button><button className="btn" onClick={exportCsv}><Download size={16}/> Export CSV</button></div>
+    </div><aside className="side-column"><div className="panel"><h3>How to check in</h3><ol className="steps"><li>Sign in with your school account.</li><li>Check the subject and class time.</li><li>Tap <b>Check in</b> for your class.</li><li>Wait for the confirmation message.</li></ol></div><div className="panel info-panel"><ShieldCheck size={20}/><b>Secure attendance</b><p>Each student can check in once per class. Your attendance is saved online and shared with authorized staff.</p></div></aside></section> : <section className="dashboard-content">    <div className="panel filters"><label>Attendance date<input type="date" value={dateFilter} onChange={e=>{setDateFilter(e.target.value);setSessionFilter('')}}/></label><label>Class session<select value={sessionFilter} onChange={e=>setSessionFilter(e.target.value)}><option value="">All class sessions</option>{classes.map(c=><option key={c.id} value={c.id}>{time(c.start_time)} · {c.subject}</option>)}</select></label><label>Search student<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ID or student name"/></label><button className="btn" onClick={()=>{void loadClasses();void loadRecords()}}><RefreshCw size={16}/> Refresh</button><button className="btn" onClick={exportCsv}><Download size={16}/> Export CSV</button></div>
       <div className="stats-grid"><div className="stat-card"><span>Present</span><b>{counts.present}</b></div><div className="stat-card"><span>Late</span><b>{counts.late}</b></div><div className="stat-card"><span>Absent</span><b>{counts.absent}</b></div></div>
-      <div className="panel"><div className="panel-heading"><div><h2>Attendance records</h2><p className="muted">{dateFilter} · {selectedClass?.subject || 'All class sessions'}</p></div><span className="role-pill">{profile.role} view</span></div><div className="table-wrap"><table><thead><tr><th>Student ID</th><th>Student name</th><th>Class</th><th>Status</th><th>Check-in time</th></tr></thead><tbody>{filteredRoster.length===0?<tr><td colSpan={5} className="empty-cell">No students found.</td></tr>:filteredRoster.map(st=>{const r=filteredRecords.find(x=>x.student_id===st.student_id);return <tr key={st.student_id}><td className="mono">{st.student_id}</td><td>{st.full_name}</td><td>{selectedClass?.subject || '—'}</td><td><span className={`status ${r?r.status.toLowerCase():'absent'}`}>{r?.status || 'Absent'}</span></td><td>{r?new Date(r.checked_in_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'—'}</td></tr>})}</tbody></table></div></div>
+      <div className="panel"><div className="panel-heading"><div><h2>Attendance records</h2><p className="muted">{dateFilter} · {selectedClass?.subject || 'All class sessions'}</p></div><span className="role-pill">{profile.role} view</span></div><div className="table-wrap"><table><thead><tr><th>Student ID</th><th>Student name</th><th>Class</th><th>Status</th><th>Check-in time</th></tr></thead><tbody>{filteredRoster.length===0?<tr><td colSpan={5} className="empty-cell">No students found.</td></tr>:filteredRoster.map(st=>{const r=filteredRecords.find(x=>x.student_id===st.student_id);return <tr key={st.student_id}><td className="mono">{st.student_id}</td><td>{st.full_name}</td><td>{selectedClass?.subject || '—'}</td><td>{profile.role==='monitor'&&selectedClass?<select className="status-select" value={r?.status || 'Absent'} disabled={busy} onChange={e=>void setAttendance(st.student_id,e.target.value as 'Present'|'Late'|'Absent')}><option value="Present">Present</option><option value="Late">Late</option><option value="Absent">Absent</option></select>:<span className={`status ${r?r.status.toLowerCase():'absent'}`}>{r?.status || 'Absent'}</span>}</td><td>{r?new Date(r.checked_in_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'—'}</td></tr>})}</tbody></table></div></div>
       {profile.role==='monitor'&&<div className="panel"><div className="panel-heading"><div><h2>Manage extra class</h2><p className="muted">Add a one-time class to the shared schedule.</p></div><Plus size={20}/></div><form className="extra-form" onSubmit={addExtra}><label>Subject<input required value={extraSubject} onChange={e=>setExtraSubject(e.target.value)} placeholder="Subject name"/></label><label>Date<input required type="date" value={extraDate} onChange={e=>setExtraDate(e.target.value)}/></label><label>Start<input required type="time" value={extraStart} onChange={e=>setExtraStart(e.target.value)}/></label><label>End<input required type="time" value={extraEnd} onChange={e=>setExtraEnd(e.target.value)}/></label><label>Room<input value={extraRoom} onChange={e=>setExtraRoom(e.target.value)} placeholder="Room"/></label><button className="btn primary" disabled={busy}>Add class</button></form><div className="extra-list">{classes.filter(c=>c.is_extra).map(c=><div className="extra-item" key={c.id}><span><b>{c.subject}</b><small>{c.start_time.slice(0,5)}–{c.end_time.slice(0,5)} · {c.room||'Room TBA'}</small></span><button className="text-danger" onClick={()=>removeExtra(c.id)}>Remove</button></div>)}</div></div>}
     </section>}
     <footer className="footer">I3-GTI Attendance · Online shared system</footer>
