@@ -40,7 +40,7 @@ where id = 'PASTE-PROFESSOR-AUTH-UUID-HERE';
 
 Repeat the student-link statement for every student and use the correct student ID. The roster import file is private class data: never commit it to the public GitHub repository. Do not share one login among students. Ask users to change temporary passwords after their first login. If a student account is not linked, that student will not be able to check in.
 
-For accounts that already exist but were missed during manual linking, run `supabase/student-account-linking.sql` once in the Supabase SQL Editor. A Monitor can then open **Attendance dashboard**, enter the student's login email and roster student ID in **Link student account**, and the account will be connected immediately.
+For accounts that already exist but were missed during manual linking, run `supabase/student-account-linking.sql` once in the Supabase SQL Editor. This creates the linking functions and refreshes the API schema cache. If the student page reports that `claim_student_account` is missing from the schema cache, this SQL has not been applied to the connected Supabase project yet. After it runs, have the student retry the link. A Monitor can also open **Attendance dashboard**, enter the student's login email and roster student ID in **Link student account**, and connect the login.
 
 ## 3. Copy the Supabase frontend keys
 

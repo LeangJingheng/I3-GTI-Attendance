@@ -188,7 +188,9 @@ export default function App() {
       p_student_id: claimStudentId.trim()
     })
     if (error) {
-      setMessage(error.message)
+      setMessage(error.message.includes('claim_student_account') && error.message.toLowerCase().includes('schema cache')
+        ? 'Student linking is not enabled in the database yet. Ask the administrator to run supabase/student-account-linking.sql in Supabase SQL Editor, then try again.'
+        : error.message)
     } else {
       setStudent(data as Student)
       setClaimStudentId('')

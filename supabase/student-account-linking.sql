@@ -141,3 +141,5 @@ $$;
 
 revoke all on function public.claim_student_account(text) from public;
 grant execute on function public.claim_student_account(text) to authenticated;
+
+notify pgrst, 'reload schema';

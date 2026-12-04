@@ -256,6 +256,7 @@ $$;
 
 revoke all on function public.claim_student_account(text) from public;
 grant execute on function public.claim_student_account(text) to authenticated;
+notify pgrst, 'reload schema';
 grant usage on schema public to authenticated;
 grant select on public.profiles, public.students, public.class_sessions, public.attendance to authenticated;
 grant insert, delete on public.class_sessions to authenticated;
