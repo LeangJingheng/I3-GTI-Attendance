@@ -7,6 +7,7 @@ A React + TypeScript + Vite attendance app for the I3-GTI class. Supabase provid
 - Student sign-in and linked student account
 - Today's weekly timetable and one-time extra classes
 - Secure check-in RPC with duplicate prevention and Present/Late status
+- Location-verified check-in within 800 m of campus, with saved coordinates and distance
 - Monitor and Professor roles with attendance dashboard
 - Live refresh when attendance is recorded
 - CSV export

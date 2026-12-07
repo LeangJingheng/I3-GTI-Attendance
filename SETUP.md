@@ -8,8 +8,10 @@ This project is the online conversion of the supplied standalone attendance page
 2. Choose a strong database password and save it somewhere private.
 3. Wait until the project has finished provisioning.
 4. Open **SQL Editor → New query**.
-5. Open `supabase/schema.sql` from this project, copy all its contents, paste them into the SQL Editor, and click **Run**.
+5. Open `supabase/schema.sql` from this project, copy all its contents, paste them into the SQL Editor, and click **Run**. This also sets up the 800 m location-verified check-in.
 6. The script creates the database tables, access rules, check-in function, and the weekly timetable. Then run the separate `I3-GTI-Private-Student-Roster.sql` file in the Supabase SQL Editor to import the student list. Keep that private file outside your public GitHub repository.
+
+If you already set up this project using an earlier schema, run `supabase/attendance-location-check-in.sql` once in the Supabase SQL Editor. Existing attendance records will have no location data; new student check-ins require device location permission and are accepted only within 800 m of the [campus location](https://maps.app.goo.gl/8knusuyT44JdixT68). The browser asks for location only when a student taps **Check in**. Students need to use the app over HTTPS (or localhost) for browser location access.
 
 The student names and student IDs are personal class information. Keep the Supabase project private and do not publish a CSV of the roster.
 
