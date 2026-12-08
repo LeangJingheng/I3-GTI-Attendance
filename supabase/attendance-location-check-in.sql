@@ -5,6 +5,8 @@ alter table public.attendance
   add column if not exists check_in_distance_m integer;
 
 drop function if exists public.check_in_to_class(uuid, date);
+drop function if exists public.check_in_to_class(uuid, date, double precision, double precision);
+drop function if exists public.check_in_to_class(date, double precision, double precision, uuid);
 
 create or replace function public.check_in_to_class(
   p_session_id uuid,

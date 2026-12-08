@@ -16,10 +16,10 @@ const today = () => {
   const value = (type: string) => parts.find(p => p.type === type)?.value ?? ''
   return `${value('year')}-${value('month')}-${value('day')}`
 }
-const nowMinutes = () => { const parts = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()); const h = Number(parts.find(p=>p.type==='hour')?.value) % 24; const m = Number(parts.find(p=>p.type==='minute')?.value); return h*60+m }
-const toMin = (v: string) => Number(v.slice(0,2))*60 + Number(v.slice(3,5))
-const fmtMin = (n: number) => `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`
-const time = (value: string) => value.slice(0,5)
+const nowMinutes = () => { const parts = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date()); const h = Number(parts.find(p => p.type === 'hour')?.value) % 24; const m = Number(parts.find(p => p.type === 'minute')?.value); return h * 60 + m }
+const toMin = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5))
+const fmtMin = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
+const time = (value: string) => value.slice(0, 5)
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.'
 const getCurrentLocation = () => new Promise<GeolocationPosition>((resolve, reject) => {
   if (!navigator.geolocation) {
@@ -37,14 +37,14 @@ const getCurrentLocation = () => new Promise<GeolocationPosition>((resolve, reje
 })
 
 export default function App() {
-  const [sessionUser, setSessionUser] = useState<{id:string; email?:string} | null>(null)
+  const [sessionUser, setSessionUser] = useState<{ id: string; email?: string } | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [student, setStudent] = useState<Student | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const [view, setView] = useState<'student'|'dashboard'>('student')
+  const [view, setView] = useState<'student' | 'dashboard'>('student')
   const [classes, setClasses] = useState<Session[]>([])
   const [records, setRecords] = useState<Attendance[]>([])
   const [roster, setRoster] = useState<Student[]>([])
@@ -78,13 +78,13 @@ export default function App() {
 
   useEffect(() => {
     if (!supabase) return
-    supabase.auth.getSession().then(({data}) => {
+    supabase.auth.getSession().then(({ data }) => {
       const user = data.session?.user
-      if (user) { setSessionUser({id:user.id,email:user.email}); void loadProfile(user.id) }
+      if (user) { setSessionUser({ id: user.id, email: user.email }); void loadProfile(user.id) }
     })
     const { data: listener } = supabase.auth.onAuthStateChange((_event, authSession) => {
       const user = authSession?.user
-      setSessionUser(user ? {id:user.id,email:user.email} : null)
+      setSessionUser(user ? { id: user.id, email: user.email } : null)
       if (user) { void loadProfile(user.id) } else { setProfile(null); setStudent(null); setRecords([]) }
     })
     return () => listener.subscription.unsubscribe()
@@ -99,12 +99,12 @@ export default function App() {
       supabase.from('class_sessions').select('id, subject, start_time, end_time, room, teacher, is_extra').eq('class_date', activeDate).eq('is_extra', true).order('start_time'),
     ])
     if (regular.error) setMessage(regular.error.message)
-    else setClasses([...(regular.data ?? []), ...(extra.data ?? [])].sort((a,b)=>a.start_time.localeCompare(b.start_time)) as Session[])
+    else setClasses([...(regular.data ?? []), ...(extra.data ?? [])].sort((a, b) => a.start_time.localeCompare(b.start_time)) as Session[])
   }, [activeDate])
 
   const loadRecords = useCallback(async () => {
-    if (!supabase || !profile || !['monitor','professor'].includes(profile.role)) return
-    let query = supabase.from('attendance').select('id, session_id, student_id, full_name, status, checked_in_at, check_in_latitude, check_in_longitude, check_in_distance_m').eq('class_date', dateFilter).order('checked_in_at', {ascending:true})
+    if (!supabase || !profile || !['monitor', 'professor'].includes(profile.role)) return
+    let query = supabase.from('attendance').select('id, session_id, student_id, full_name, status, checked_in_at, check_in_latitude, check_in_longitude, check_in_distance_m').eq('class_date', dateFilter).order('checked_in_at', { ascending: true })
     if (sessionFilter) query = query.eq('session_id', sessionFilter)
     const [attendanceResult, rosterResult] = await Promise.all([query, supabase.from('students').select('id, student_id, full_name, gender')])
     if (attendanceResult.error) setMessage(attendanceResult.error.message)
@@ -118,19 +118,19 @@ export default function App() {
   useEffect(() => {
     if (!supabase || !student) { setStudentChecked([]); return }
     supabase.from('attendance').select('session_id').eq('class_date', today()).eq('student_id', student.student_id)
-      .then(({data}) => setStudentChecked((data ?? []).map(row => row.session_id)))
+      .then(({ data }) => setStudentChecked((data ?? []).map(row => row.session_id)))
   }, [student])
   useEffect(() => { void loadRecords() }, [loadRecords])
   useEffect(() => {
     if (!supabase || !sessionUser) return
-    const channel = supabase.channel('attendance-live').on('postgres_changes', {event:'*',schema:'public',table:'attendance'}, () => { void loadRecords() }).subscribe()
+    const channel = supabase.channel('attendance-live').on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => { void loadRecords() }).subscribe()
     return () => { void supabase?.removeChannel(channel) }
   }, [sessionUser, loadRecords])
 
   async function signIn(e: React.FormEvent) {
     e.preventDefault(); if (!supabase) return
     setBusy(true); setMessage('')
-    const {error} = await supabase.auth.signInWithPassword({email:email.trim(),password})
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
     if (error) setMessage(error.message)
     setBusy(false)
   }
@@ -140,11 +140,11 @@ export default function App() {
     setBusy(true); setMessage('')
     try {
       const location = await getCurrentLocation()
-      const {error} = await supabase.rpc('check_in_to_class', {
-        p_session_id:item.id,
-        p_class_date:today(),
-        p_latitude:location.coords.latitude,
-        p_longitude:location.coords.longitude
+      const { error } = await supabase.rpc('check_in_to_class', {
+        p_session_id: item.id,
+        p_class_date: today(),
+        p_latitude: location.coords.latitude,
+        p_longitude: location.coords.longitude
       })
       if (error) setMessage(error.message)
       else { setMessage(`Attendance recorded for ${item.subject}.`); setStudentChecked(ids => [...ids, item.id]) }
@@ -159,20 +159,20 @@ export default function App() {
     e.preventDefault(); if (!supabase) return
     if (!extraSubject.trim() || extraEnd <= extraStart) { setMessage('Enter a subject and a valid time range.'); return }
     setBusy(true)
-    const {error} = await supabase.from('class_sessions').insert({subject:extraSubject.trim(),class_date:extraDate,day_of_week:null,start_time:extraStart,end_time:extraEnd,room:extraRoom.trim() || null,created_by:sessionUser?.id,is_extra:true})
+    const { error } = await supabase.from('class_sessions').insert({ subject: extraSubject.trim(), class_date: extraDate, day_of_week: null, start_time: extraStart, end_time: extraEnd, room: extraRoom.trim() || null, created_by: sessionUser?.id, is_extra: true })
     setMessage(error ? error.message : 'Extra class added successfully.')
     if (!error) { setExtraSubject(''); await loadClasses() }
     setBusy(false)
   }
   async function removeExtra(id: string) {
     if (!supabase || !confirm('Remove this extra class?')) return
-    const {error} = await supabase.from('class_sessions').delete().eq('id',id).eq('is_extra',true)
+    const { error } = await supabase.from('class_sessions').delete().eq('id', id).eq('is_extra', true)
     setMessage(error ? error.message : 'Extra class removed.'); await loadClasses()
   }
-  async function setAttendance(studentId: string, status: 'Present'|'Late'|'Absent') {
+  async function setAttendance(studentId: string, status: 'Present' | 'Late' | 'Absent') {
     if (!supabase || !selectedClass) { setMessage('Select a class session before changing attendance.'); return }
     setBusy(true)
-    const {error} = await supabase.rpc('set_attendance_status', {
+    const { error } = await supabase.rpc('set_attendance_status', {
       p_session_id: selectedClass.id,
       p_class_date: dateFilter,
       p_student_id: studentId,
@@ -190,7 +190,7 @@ export default function App() {
       return
     }
     setBusy(true)
-    const {error} = await supabase.rpc('link_student_account', {
+    const { error } = await supabase.rpc('link_student_account', {
       p_email: linkEmail.trim().toLowerCase(),
       p_student_id: linkStudentId.trim()
     })
@@ -211,7 +211,7 @@ export default function App() {
     }
     setBusy(true)
     setMessage('')
-    const {data, error} = await supabase.rpc('claim_student_account', {
+    const { data, error } = await supabase.rpc('claim_student_account', {
       p_student_id: claimStudentId.trim()
     })
     if (error) {
@@ -227,41 +227,41 @@ export default function App() {
     setBusy(false)
   }
   function exportCsv() {
-    const rows = [['Student ID','Name','Subject','Status','Check-in time','Check-in distance (m)'], ...filteredRecords.map(r=>[
+    const rows = [['Student ID', 'Name', 'Subject', 'Status', 'Check-in time', 'Check-in distance (m)'], ...filteredRecords.map(r => [
       r.student_id,
       r.full_name,
-      classes.find(item=>item.id===r.session_id)?.subject ?? 'Unknown subject',
+      classes.find(item => item.id === r.session_id)?.subject ?? 'Unknown subject',
       r.status,
       new Date(r.checked_in_at).toLocaleTimeString(),
       r.check_in_distance_m ?? ''
     ])]
-    const csv = rows.map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\r\n')
-    const url = URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})); const a=document.createElement('a'); a.href=url; a.download=`I3-GTI-attendance-${dateFilter}.csv`; a.click(); URL.revokeObjectURL(url)
+    const csv = rows.map(row => row.map(v => `"${String(v).replaceAll('"', '""')}"`).join(',')).join('\r\n')
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = `I3-GTI-attendance-${dateFilter}.csv`; a.click(); URL.revokeObjectURL(url)
   }
 
-  const selectedClass = classes.find(c=>c.id===sessionFilter)
-  const classRecords = useMemo(()=>sessionFilter ? records.filter(r=>r.session_id===sessionFilter) : records,[records,sessionFilter])
-  const filteredRecords = useMemo(()=>classRecords.filter(r=>!search || `${r.student_id} ${r.full_name}`.toLowerCase().includes(search.toLowerCase())),[classRecords,search])
-  const filteredRoster = useMemo(()=>roster.filter(r=>!search || `${r.student_id} ${r.full_name}`.toLowerCase().includes(search.toLowerCase())),[roster,search])
-  const counts = {present:filteredRecords.filter(r=>r.status==='Present').length,late:filteredRecords.filter(r=>r.status==='Late').length,absent:filteredRoster.filter(st=>!filteredRecords.some(r=>r.student_id===st.student_id)).length}
+  const selectedClass = classes.find(c => c.id === sessionFilter)
+  const classRecords = useMemo(() => sessionFilter ? records.filter(r => r.session_id === sessionFilter) : records, [records, sessionFilter])
+  const filteredRecords = useMemo(() => classRecords.filter(r => !search || `${r.student_id} ${r.full_name}`.toLowerCase().includes(search.toLowerCase())), [classRecords, search])
+  const filteredRoster = useMemo(() => roster.filter(r => !search || `${r.student_id} ${r.full_name}`.toLowerCase().includes(search.toLowerCase())), [roster, search])
+  const counts = { present: filteredRecords.filter(r => r.status === 'Present').length, late: filteredRecords.filter(r => r.status === 'Late').length, absent: filteredRoster.filter(st => !filteredRecords.some(r => r.student_id === st.student_id)).length }
 
-  if (!isSupabaseConfigured) return <main className="setup"><div className="setup-card"><div className="brand-icon"><img src={gtiLogo} alt="GTI logo"/></div><h1>I3-GTI Attendance</h1><p className="muted">Your online attendance application is ready for Supabase connection.</p><div className="alert"><CircleAlert size={18}/> Add your Supabase project URL and publishable/anon key in the <code>.env</code> file, then restart the app.</div><p className="small">Follow <b>SETUP.md</b> to create the database, import the student roster, configure accounts, and deploy to Vercel.</p></div></main>
+  if (!isSupabaseConfigured) return <main className="setup"><div className="setup-card"><div className="brand-icon"><img src={gtiLogo} alt="GTI logo" /></div><h1>I3-GTI Attendance</h1><p className="muted">Your online attendance application is ready for Supabase connection.</p><div className="alert"><CircleAlert size={18} /> Add your Supabase project URL and publishable/anon key in the <code>.env</code> file, then restart the app.</div><p className="small">Follow <b>SETUP.md</b> to create the database, import the student roster, configure accounts, and deploy to Vercel.</p></div></main>
 
-  if (!sessionUser) return <main className="login-page"><div className="login-card"><div className="brand-icon"><img src={gtiLogo} alt="GTI logo"/></div><p className="eyebrow">SEMESTER I · 2026–2027</p><h1>I3-GTI Attendance</h1><p className="muted">Sign in with your school account to continue.</p><form onSubmit={signIn} className="form-stack"><label>Email address<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Your password"/></label><button className="btn primary full" disabled={busy}>{busy?'Signing in…':'Sign in'}</button></form>{message&&<p className="feedback error">{message}</p>}<p className="small center">Need an account? Contact your Monitor.</p></div></main>
+  if (!sessionUser) return <main className="login-page"><div className="login-card"><div className="brand-icon"><img src={gtiLogo} alt="GTI logo" /></div><p className="eyebrow">SEMESTER I · 2026–2027</p><h1>I3-GTI Attendance</h1><p className="muted">Sign in with your school account to continue.</p><form onSubmit={signIn} className="form-stack"><label>Email address<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" /></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Your password" /></label><button className="btn primary full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form>{message && <p className="feedback error">{message}</p>}<p className="small center">Need an account? Contact your Monitor.</p></div></main>
 
-  if (!profile) return <main className="setup"><div className="setup-card"><RefreshCw className="spin"/><h2>Loading your account…</h2><p className="muted">{message || 'Checking your access permissions.'}</p><button className="btn" onClick={()=>sessionUser&&loadProfile(sessionUser.id)}>Try again</button></div></main>
+  if (!profile) return <main className="setup"><div className="setup-card"><RefreshCw className="spin" /><h2>Loading your account…</h2><p className="muted">{message || 'Checking your access permissions.'}</p><button className="btn" onClick={() => sessionUser && loadProfile(sessionUser.id)}>Try again</button></div></main>
 
   return <main className="app-shell">
-    <header className="topbar"><div className="brand"><div className="brand-icon small-icon"><img src={gtiLogo} alt="GTI logo"/></div><div><h1>I3-GTI Attendance</h1><p>Semester I · 2026–2027 · Group I3-GTI</p></div></div><div className="top-actions"><span className="role-pill">{profile.role}</span><span className="user-name">{profile.full_name || sessionUser.email}</span><button className="icon-btn" title="Sign out" onClick={signOut}><LogOut size={17}/></button></div></header>
-    {message && <div className="toast" role="status">{message}<button onClick={()=>setMessage('')}>×</button></div>}
-    <nav className="tabs"><button className={view==='student'?'active':''} onClick={()=>setView('student')}><CalendarDays size={16}/> {profile.role==='student'?'My classes':'Class check-in'}</button>{profile.role!=='student'&&<button className={view==='dashboard'?'active':''} onClick={()=>setView('dashboard')}><Users size={16}/> Attendance dashboard</button>}</nav>
-    {view==='student' ? <section className="content-grid"><div className="panel main-panel"><div className="panel-heading"><div><p className="eyebrow">STUDENT PORTAL</p><h2>{student ? `Hello, ${student.full_name}` : 'Today’s classes'}</h2><p className="muted">{student ? `Student ID: ${student.student_id}` : 'View the class schedule and attendance.'}</p></div><span className="date-chip">{new Date().toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'})}</span></div>
-      {!student ? <div className="link-student-card"><div className="alert"><ShieldCheck size={18}/> Link this login to your student record before checking attendance.</div><form className="link-student-form" onSubmit={claimStudentAccount}><label>Student ID<input required value={claimStudentId} onChange={e=>setClaimStudentId(e.target.value)} placeholder="Enter your student ID"/></label><button className="btn primary" disabled={busy}>{busy?'Linking…':'Link student account'}</button></form></div> : classes.length===0 ? <div className="empty"><CalendarDays size={28}/><b>No classes scheduled</b><span>There are no classes today. Classes run Monday to Friday; check back on a class day.</span></div> : <div className="session-list">{classes.map(item=><article className="class-row" key={item.id}><div className="time-block"><b>{time(item.start_time)}</b><span>{time(item.end_time)}</span></div><div className="class-info"><div className="class-title">{item.subject} {item.is_extra&&<span className="tag">Extra</span>}</div><p>{item.room||'Room TBA'}{item.teacher?` · ${item.teacher}`:''}</p></div>{(()=>{ const done=studentChecked.includes(item.id); const opens=toMin(item.start_time)-15; const closes=toMin(item.end_time)+30; const isToday=true; const tooEarly=isToday&&nowMin<opens; const tooLate=isToday&&nowMin>closes; return <button className={`btn ${done||tooEarly||tooLate?'':'primary'} check-btn`} disabled={busy||done||tooEarly||tooLate} onClick={()=>checkIn(item)}><CheckCircle2 size={16}/> {done?'Checked in':tooEarly?`Opens ${fmtMin(opens)}`:tooLate?'Closed':'Check in'}</button> })()}</article>)}</div>}
-    </div><aside className="side-column"><div className="panel"><h3>How to check in</h3><ol className="steps"><li>Sign in with your school account.</li><li>Check the subject and class time.</li><li>Allow location access when prompted.</li><li>Tap <b>Check in</b> within 800 m of campus.</li><li>Wait for the confirmation message.</li></ol></div><div className="panel info-panel"><ShieldCheck size={20}/><b>Secure attendance</b><p>Each student can check in once per class. Your check-in location and distance are saved and shared with authorized staff.</p></div></aside></section> : <section className="dashboard-content">    <div className="panel filters"><label>Attendance date<input type="date" value={dateFilter} onChange={e=>{setDateFilter(e.target.value);setSessionFilter('')}}/></label><label>Class session<select value={sessionFilter} onChange={e=>setSessionFilter(e.target.value)}><option value="">All class sessions</option>{classes.map(c=><option key={c.id} value={c.id}>{time(c.start_time)} · {c.subject}</option>)}</select></label><label>Search student<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ID or student name"/></label><button className="btn" onClick={()=>{void loadClasses();void loadRecords()}}><RefreshCw size={16}/> Refresh</button><button className="btn" onClick={exportCsv}><Download size={16}/> Export CSV</button></div>
+    <header className="topbar"><div className="brand"><div className="brand-icon small-icon"><img src={gtiLogo} alt="GTI logo" /></div><div><h1>I3-GTI Attendance</h1><p>Semester I · 2026–2027 · Group I3-GTI</p></div></div><div className="top-actions"><span className="role-pill">{profile.role}</span><span className="user-name">{profile.full_name || sessionUser.email}</span><button className="icon-btn" title="Sign out" onClick={signOut}><LogOut size={17} /></button></div></header>
+    {message && <div className="toast" role="status">{message}<button onClick={() => setMessage('')}>×</button></div>}
+    <nav className="tabs"><button className={view === 'student' ? 'active' : ''} onClick={() => setView('student')}><CalendarDays size={16} /> {profile.role === 'student' ? 'My classes' : 'Class check-in'}</button>{profile.role !== 'student' && <button className={view === 'dashboard' ? 'active' : ''} onClick={() => setView('dashboard')}><Users size={16} /> Attendance dashboard</button>}</nav>
+    {view === 'student' ? <section className="content-grid"><div className="panel main-panel"><div className="panel-heading"><div><p className="eyebrow">STUDENT PORTAL</p><h2>{student ? `Hello, ${student.full_name}` : 'Today’s classes'}</h2><p className="muted">{student ? `Student ID: ${student.student_id}` : 'View the class schedule and attendance.'}</p></div><span className="date-chip">{new Date().toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</span></div>
+      {!student ? <div className="link-student-card"><div className="alert"><ShieldCheck size={18} /> Link this login to your student record before checking attendance.</div><form className="link-student-form" onSubmit={claimStudentAccount}><label>Student ID<input required value={claimStudentId} onChange={e => setClaimStudentId(e.target.value)} placeholder="Enter your student ID" /></label><button className="btn primary" disabled={busy}>{busy ? 'Linking…' : 'Link student account'}</button></form></div> : classes.length === 0 ? <div className="empty"><CalendarDays size={28} /><b>No classes scheduled</b><span>There are no classes today. Classes run Monday to Friday; check back on a class day.</span></div> : <div className="session-list">{classes.map(item => <article className="class-row" key={item.id}><div className="time-block"><b>{time(item.start_time)}</b><span>{time(item.end_time)}</span></div><div className="class-info"><div className="class-title">{item.subject} {item.is_extra && <span className="tag">Extra</span>}</div><p>{item.room || 'Room TBA'}{item.teacher ? ` · ${item.teacher}` : ''}</p></div>{(() => { const done = studentChecked.includes(item.id); const opens = toMin(item.start_time) - 15; const closes = toMin(item.end_time) + 30; const isToday = true; const tooEarly = isToday && nowMin < opens; const tooLate = isToday && nowMin > closes; return <button className={`btn ${done || tooEarly || tooLate ? '' : 'primary'} check-btn`} disabled={busy || done || tooEarly || tooLate} onClick={() => checkIn(item)}><CheckCircle2 size={16} /> {done ? 'Checked in' : tooEarly ? `Opens ${fmtMin(opens)}` : tooLate ? 'Closed' : 'Check in'}</button> })()}</article>)}</div>}
+    </div><aside className="side-column"><div className="panel"><h3>How to check in</h3><ol className="steps"><li>Sign in with your school account.</li><li>Check the subject and class time.</li><li>Allow location access when prompted.</li><li>Tap <b>Check in</b> within 800 m of campus.</li><li>Wait for the confirmation message.</li></ol></div><div className="panel info-panel"><ShieldCheck size={20} /><b>Secure attendance</b><p>Each student can check in once per class. Your check-in location and distance are saved and shared with authorized staff.</p></div></aside></section> : <section className="dashboard-content">    <div className="panel filters"><label>Attendance date<input type="date" value={dateFilter} onChange={e => { setDateFilter(e.target.value); setSessionFilter('') }} /></label><label>Class session<select value={sessionFilter} onChange={e => setSessionFilter(e.target.value)}><option value="">All class sessions</option>{classes.map(c => <option key={c.id} value={c.id}>{time(c.start_time)} · {c.subject}</option>)}</select></label><label>Search student<input value={search} onChange={e => setSearch(e.target.value)} placeholder="ID or student name" /></label><button className="btn" onClick={() => { void loadClasses(); void loadRecords() }}><RefreshCw size={16} /> Refresh</button><button className="btn" onClick={exportCsv}><Download size={16} /> Export CSV</button></div>
       <div className="stats-grid"><div className="stat-card"><span>Present</span><b>{counts.present}</b></div><div className="stat-card"><span>Late</span><b>{counts.late}</b></div><div className="stat-card"><span>Absent</span><b>{counts.absent}</b></div></div>
-      <div className="panel"><div className="panel-heading"><div><h2>Attendance records</h2><p className="muted">{dateFilter} · {selectedClass?.subject || 'All class sessions'}</p></div><span className="role-pill">{profile.role} view</span></div><div className="table-wrap"><table><thead><tr><th>Student ID</th><th>Student name</th><th>Class</th><th>Status</th><th>Check-in time</th><th>Location</th></tr></thead><tbody>{filteredRoster.length===0?<tr><td colSpan={6} className="empty-cell">No students found.</td></tr>:filteredRoster.map(st=>{const r=filteredRecords.find(x=>x.student_id===st.student_id);return <tr key={st.student_id}><td className="mono">{st.student_id}</td><td>{st.full_name}</td><td>{selectedClass?.subject || '—'}</td><td>{profile.role==='monitor'&&selectedClass?<select className="status-select" value={r?.status || 'Absent'} disabled={busy} onChange={e=>void setAttendance(st.student_id,e.target.value as 'Present'|'Late'|'Absent')}><option value="Present">Present</option><option value="Late">Late</option><option value="Absent">Absent</option></select>:<span className={`status ${r?r.status.toLowerCase():'absent'}`}>{r?.status || 'Absent'}</span>}</td><td>{r?new Date(r.checked_in_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'—'}</td><td>{r?.check_in_distance_m != null && r.check_in_latitude != null && r.check_in_longitude != null ? <a href={`https://www.google.com/maps?q=${r.check_in_latitude},${r.check_in_longitude}`} target="_blank" rel="noreferrer">{r.check_in_distance_m} m · Map</a> : r ? 'Manual' : '—'}</td></tr>})}</tbody></table></div></div>
-      {profile.role==='monitor'&&<div className="panel"><div className="panel-heading"><div><h2>Link student account</h2><p className="muted">Connect an existing login to a roster record.</p></div><Users size={20}/></div><form className="extra-form" onSubmit={linkStudentAccount}><label>Student login email<input required type="email" value={linkEmail} onChange={e=>setLinkEmail(e.target.value)} placeholder="student@example.com"/></label><label>Student ID<input required value={linkStudentId} onChange={e=>setLinkStudentId(e.target.value)} placeholder="e20240704"/></label><button className="btn primary" disabled={busy}>Link account</button></form></div>}
-      {profile.role==='monitor'&&<div className="panel"><div className="panel-heading"><div><h2>Manage extra class</h2><p className="muted">Add a one-time class to the shared schedule.</p></div><Plus size={20}/></div><form className="extra-form" onSubmit={addExtra}><label>Subject<input required value={extraSubject} onChange={e=>setExtraSubject(e.target.value)} placeholder="Subject name"/></label><label>Date<input required type="date" value={extraDate} onChange={e=>setExtraDate(e.target.value)}/></label><label>Start<input required type="time" value={extraStart} onChange={e=>setExtraStart(e.target.value)}/></label><label>End<input required type="time" value={extraEnd} onChange={e=>setExtraEnd(e.target.value)}/></label><label>Room<input value={extraRoom} onChange={e=>setExtraRoom(e.target.value)} placeholder="Room"/></label><button className="btn primary" disabled={busy}>Add class</button></form><div className="extra-list">{classes.filter(c=>c.is_extra).map(c=><div className="extra-item" key={c.id}><span><b>{c.subject}</b><small>{c.start_time.slice(0,5)}–{c.end_time.slice(0,5)} · {c.room||'Room TBA'}</small></span><button className="text-danger" onClick={()=>removeExtra(c.id)}>Remove</button></div>)}</div></div>}
+      <div className="panel"><div className="panel-heading"><div><h2>Attendance records</h2><p className="muted">{dateFilter} · {selectedClass?.subject || 'All class sessions'}</p></div><span className="role-pill">{profile.role} view</span></div><div className="table-wrap"><table><thead><tr><th>Student ID</th><th>Student name</th><th>Class</th><th>Status</th><th>Check-in time</th><th>Location</th></tr></thead><tbody>{filteredRoster.length === 0 ? <tr><td colSpan={6} className="empty-cell">No students found.</td></tr> : filteredRoster.map(st => { const r = filteredRecords.find(x => x.student_id === st.student_id); return <tr key={st.student_id}><td className="mono">{st.student_id}</td><td>{st.full_name}</td><td>{selectedClass?.subject || '—'}</td><td>{profile.role === 'monitor' && selectedClass ? <select className="status-select" value={r?.status || 'Absent'} disabled={busy} onChange={e => void setAttendance(st.student_id, e.target.value as 'Present' | 'Late' | 'Absent')}><option value="Present">Present</option><option value="Late">Late</option><option value="Absent">Absent</option></select> : <span className={`status ${r ? r.status.toLowerCase() : 'absent'}`}>{r?.status || 'Absent'}</span>}</td><td>{r ? new Date(r.checked_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td><td>{r?.check_in_distance_m != null && r.check_in_latitude != null && r.check_in_longitude != null ? <a href={`https://www.google.com/maps?q=${r.check_in_latitude},${r.check_in_longitude}`} target="_blank" rel="noreferrer">{r.check_in_distance_m} m · Map</a> : r ? 'Manual' : '—'}</td></tr> })}</tbody></table></div></div>
+      {profile.role === 'monitor' && <div className="panel"><div className="panel-heading"><div><h2>Link student account</h2><p className="muted">Connect an existing login to a roster record.</p></div><Users size={20} /></div><form className="extra-form" onSubmit={linkStudentAccount}><label>Student login email<input required type="email" value={linkEmail} onChange={e => setLinkEmail(e.target.value)} placeholder="student@example.com" /></label><label>Student ID<input required value={linkStudentId} onChange={e => setLinkStudentId(e.target.value)} placeholder="e20240704" /></label><button className="btn primary" disabled={busy}>Link account</button></form></div>}
+      {profile.role === 'monitor' && <div className="panel"><div className="panel-heading"><div><h2>Manage extra class</h2><p className="muted">Add a one-time class to the shared schedule.</p></div><Plus size={20} /></div><form className="extra-form" onSubmit={addExtra}><label>Subject<input required value={extraSubject} onChange={e => setExtraSubject(e.target.value)} placeholder="Subject name" /></label><label>Date<input required type="date" value={extraDate} onChange={e => setExtraDate(e.target.value)} /></label><label>Start<input required type="time" value={extraStart} onChange={e => setExtraStart(e.target.value)} /></label><label>End<input required type="time" value={extraEnd} onChange={e => setExtraEnd(e.target.value)} /></label><label>Room<input value={extraRoom} onChange={e => setExtraRoom(e.target.value)} placeholder="Room" /></label><button className="btn primary" disabled={busy}>Add class</button></form><div className="extra-list">{classes.filter(c => c.is_extra).map(c => <div className="extra-item" key={c.id}><span><b>{c.subject}</b><small>{c.start_time.slice(0, 5)}–{c.end_time.slice(0, 5)} · {c.room || 'Room TBA'}</small></span><button className="text-danger" onClick={() => removeExtra(c.id)}>Remove</button></div>)}</div></div>}
     </section>}
     <footer className="footer">I3-GTI Attendance · Online shared system</footer>
   </main>

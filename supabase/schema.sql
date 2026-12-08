@@ -110,6 +110,8 @@ create policy "attendance read self or staff" on public.attendance for select to
 
 -- Students cannot insert arbitrary attendance rows. They must call this validated RPC.
 drop function if exists public.check_in_to_class(uuid, date);
+drop function if exists public.check_in_to_class(uuid, date, double precision, double precision);
+drop function if exists public.check_in_to_class(date, double precision, double precision, uuid);
 create or replace function public.check_in_to_class(
   p_session_id uuid,
   p_class_date date,
