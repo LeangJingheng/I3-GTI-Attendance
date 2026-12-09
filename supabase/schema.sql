@@ -298,8 +298,9 @@ grant insert, delete on public.class_sessions to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 
 -- Timetable imported from the supplied standalone app. Day numbers use ISO weekday numbering.
-insert into public.class_sessions(subject,day_of_week,start_time,end_time,room,teacher,is_extra) values
-('RDM1 (Cours)',1,'08:00','08:55','I205','DOUNG Piseth',false),
+with timetable(subject,day_of_week,start_time,end_time,room,teacher,is_extra) as (
+  values
+('RDM1 (Cours)',1,'08:00'::time,'08:55'::time,'I205','DOUNG Piseth',false),
 ('RDM1 (TD)',1,'09:10','11:05','I205','DOUNG Piseth',false),
 ('Français',1,'13:00','17:05',null,null,false),
 ('Anglais',2,'07:00','08:55','by group (I505–I609)',null,false),
@@ -313,9 +314,104 @@ insert into public.class_sessions(subject,day_of_week,start_time,end_time,room,t
 ('AutoCAD (Course)',5,'08:00','08:55','K305','PLACK Sokhit',false),
 ('AutoCAD (TP)',5,'09:10','11:05','K305','PLACK Sokhit',false),
 ('Statistics (Course)',5,'13:00','14:55','I','PHOK Ponna',false),
-('Transport Economics (Course)',5,'15:10','17:05','I304','VENG Leanghorng',false);
+('Transport Economics (Course)',5,'15:10','17:05','I304','VENG Leanghorng',false)
+)
+insert into public.class_sessions(subject,day_of_week,start_time,end_time,room,teacher,is_extra)
+select t.*
+from timetable t
+where not exists (
+  select 1
+  from public.class_sessions s
+  where s.is_extra = false
+    and s.subject = t.subject
+    and s.day_of_week = t.day_of_week
+    and s.start_time = t.start_time
+    and s.end_time = t.end_time
+    and s.room is not distinct from t.room
+);
 
 -- Import the private class roster using the separate I3-GTI-Private-Student-Roster.sql file.
+
+-- Monitor check-ins are location-free and stored separately from student attendance.
+create table if not exists public.monitor_attendance (
+  id uuid primary key default gen_random_uuid(),
+  monitor_id uuid not null references auth.users(id) on delete cascade,
+  session_id uuid not null references public.class_sessions(id) on delete cascade,
+  class_date date not null,
+  status public.attendance_status not null,
+  checked_in_at timestamptz not null default now(),
+  unique (monitor_id, session_id, class_date)
+);
+
+alter table public.monitor_attendance enable row level security;
+
+drop policy if exists "monitor attendance read own or staff" on public.monitor_attendance;
+create policy "monitor attendance read own or staff" on public.monitor_attendance
+  for select to authenticated
+  using (monitor_id = auth.uid() or public.is_staff());
+
+create or replace function public.monitor_check_in_to_class(
+  p_session_id uuid,
+  p_class_date date
+)
+returns public.monitor_attendance
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_class public.class_sessions%rowtype;
+  v_local_now timestamp;
+  v_status public.attendance_status;
+  v_result public.monitor_attendance%rowtype;
+begin
+  if auth.uid() is null then raise exception 'Please sign in first.'; end if;
+  if not public.is_monitor() then raise exception 'Only monitors can use monitor check-in.'; end if;
+  if p_session_id is null or p_class_date is null then
+    raise exception 'Choose a class session to check in.';
+  end if;
+  if (now() at time zone 'Asia/Phnom_Penh')::date <> p_class_date then
+    raise exception 'Monitor check-in is only available for today’s classes.';
+  end if;
+
+  select * into v_class from public.class_sessions where id = p_session_id;
+  if not found then raise exception 'Class session not found.'; end if;
+
+  if v_class.is_extra then
+    if v_class.class_date <> p_class_date then raise exception 'This class is not scheduled for today.'; end if;
+  elsif v_class.day_of_week <> extract(isodow from p_class_date)::smallint then
+    raise exception 'This class is not scheduled for today.';
+  end if;
+
+  v_local_now := now() at time zone 'Asia/Phnom_Penh';
+  if v_local_now::time < v_class.start_time - interval '15 minutes' then
+    raise exception 'Check-in is not open yet.';
+  end if;
+  if v_local_now::time > v_class.end_time + interval '30 minutes' then
+    raise exception 'The check-in window for this class has closed.';
+  end if;
+
+  v_status := case
+    when v_local_now::time > v_class.start_time + interval '30 minutes'
+      then 'Late'::public.attendance_status
+    else 'Present'::public.attendance_status
+  end;
+
+  insert into public.monitor_attendance(monitor_id, session_id, class_date, status)
+  values (auth.uid(), p_session_id, p_class_date, v_status)
+  on conflict (monitor_id, session_id, class_date) do nothing
+  returning * into v_result;
+  if not found then raise exception 'You have already checked in for this class.'; end if;
+
+  return v_result;
+end;
+$$;
+
+revoke all on function public.monitor_check_in_to_class(uuid,date) from public;
+grant execute on function public.monitor_check_in_to_class(uuid,date) to authenticated;
+grant select on public.monitor_attendance to authenticated;
+
+notify pgrst, 'reload schema';
 
 -- After creating each user in Supabase Authentication, link it to a roster row:
 -- update public.students set auth_user_id = 'AUTH-USER-UUID' where student_id = 'e20240704';

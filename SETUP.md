@@ -8,10 +8,12 @@ This project is the online conversion of the supplied standalone attendance page
 2. Choose a strong database password and save it somewhere private.
 3. Wait until the project has finished provisioning.
 4. Open **SQL Editor → New query**.
-5. Open `supabase/schema.sql` from this project, copy all its contents, paste them into the SQL Editor, and click **Run**. This also sets up the 800 m location-verified check-in.
+5. Open `supabase/schema.sql` from this project, copy all its contents, paste them into the SQL Editor, and click **Run**. This sets up the 800 m location-verified student check-in and location-free monitor check-in.
 6. The script creates the database tables, access rules, check-in function, and the weekly timetable. Then run the separate `I3-GTI-Private-Student-Roster.sql` file in the Supabase SQL Editor to import the student list. Keep that private file outside your public GitHub repository.
 
 If you already set up this project using an earlier schema, run the full `supabase/attendance-location-check-in.sql` file in the Supabase SQL Editor. This installs or replaces the check-in RPC and refreshes the API schema cache. In particular, if student check-in reports that `check_in_to_class(...)` could not be found in the schema cache, this database update must be run against the same Supabase project configured in the app; deploying the frontend alone does not install database functions. Existing attendance records will have no location data; new student check-ins require device location permission and are accepted only within 800 m of the [campus location](https://maps.app.goo.gl/8knusuyT44JdixT68). The browser asks for location only when a student taps **Check in**. Students need to use the app over HTTPS (or localhost) for browser location access.
+
+For an existing database, also run `supabase/monitor-attendance.sql` to add personal monitor check-in. Monitor check-ins are stored separately and do not request or save location; the class-time window still applies.
 
 The student names and student IDs are personal class information. Keep the Supabase project private and do not publish a CSV of the roster.
 
